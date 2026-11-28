@@ -227,9 +227,13 @@
     ['landing','login','signup','forgot','app'].forEach(function(id){ document.getElementById(id+'View').classList.toggle('hidden', id!==v); });
     window.scrollTo(0,0);
   }
-  function googleLogin() {
-    if (!pubCfg.supabaseUrl) return alert('Loading config... retry in 2s');
-    window.location.href = pubCfg.supabaseUrl + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(origin);
+  async function googleLogin() {
+    try {
+      const r = await fetch("/api/public-config");
+      const c = await r.json();
+      if (!c.supabaseUrl) return alert("Vercel madhe SUPABASE_URL missing ahe — Settings > Environment Variables check kar!");
+      window.location.href = c.supabaseUrl + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(origin);
+    } catch (e) { alert("Config error: " + e.message); }
   }
   (async function() {
     if (location.hash && location.hash.includes('access_token=')) {

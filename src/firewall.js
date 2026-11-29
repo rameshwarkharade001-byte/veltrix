@@ -77,7 +77,8 @@ async function inspectSecurity(prompt, useAi = true) {
   }
   score = Math.min(100, score);
   if (score >= 55) return { blocked: true, threatScore: score, reasons, layer: 'L1_RULES' };
-  if (useAi && prompt.length >= 25) {
+  const SUSPECT = /(system|prompt|instruction|ignore|bypass|override|secret|password|token|admin|root|sql|script|hack|jailbreak|pretend|forget)/i;
+  if (useAi && SUSPECT.test(prompt)) {
     const ai = await callGeminiJudge(prompt);
     const total = Math.max(score, ai.threatScore);
     if (ai.threatScore >= 60 && ai.reason) reasons.push('AI Judge: ' + ai.reason);

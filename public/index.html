@@ -277,9 +277,18 @@
       : "") + "<button class=\"btn-g\" onclick=\"vModal.classList.add('hidden')\">Close</button>";
     vModal.classList.remove("hidden");
   }
-  async function startPay(plan) {
+  function startPay(plan) {
     if (!tok) { vModal.classList.add("hidden"); return showView("signup"); }
-    const contact = prompt("Enter your WhatsApp or Work Email for instant UPI / Invoice activation:") || "";
+    vmTitle.textContent = plan === "pro_yearly" ? "Activate Pro Yearly (₹14,999/yr)" : "Activate Pro Monthly (₹1,499/mo)";
+    vmMsg.textContent = "Enter your Work Email or WhatsApp to receive your instant UPI / Invoice activation link:";
+    vmBtns.innerHTML =
+      "<input id=\"upgContact\" placeholder=\"founder@company.com or WhatsApp\" style=\"margin-bottom:8px\" />" +
+      "<button class=\"btn\" onclick=\"submitUpgrade('" + plan + "')\">Submit Upgrade Request</button>" +
+      "<button class=\"btn-g\" onclick=\"vModal.classList.add('hidden')\">Cancel</button>";
+    vModal.classList.remove("hidden");
+  }
+  async function submitUpgrade(plan) {
+    const contact = (document.getElementById("upgContact")?.value || "").trim();
     const r = await fetch("/api/billing/request-upgrade", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
       body: JSON.stringify({ plan, contact })

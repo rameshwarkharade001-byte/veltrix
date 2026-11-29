@@ -281,7 +281,7 @@ module.exports = async function handler(req, res) {
 
       const [compRows, usedLogs] = await Promise.all([
         db.select('companies', `id=eq.${cfg.company_id}&select=plan,monthly_limit,webhook_url,zero_data_retention,custom_blocked_words&limit=1`),
-        db.select('audit_logs', `company_id=eq.${cfg.company_id}&select=id&limit=1000`)
+        db.select('audit_logs', `company_id=eq.${cfg.company_id}&provider=neq.billing&select=id&limit=1000`)
       ]);
       const comp = compRows?.[0] || { plan: 'free', monthly_limit: 100, zero_data_retention: true, custom_blocked_words: '' };
       if ((usedLogs || []).length >= (comp.monthly_limit || 100)) return send(res, 402, { error: `Monthly quota reached on ${comp.plan.toUpperCase()} plan.` });

@@ -77,7 +77,7 @@
     <nav class="nav">
       <div class="brand" onclick="showView('landing')"><div class="logo"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>VELTRIX</div>
       <div class="links">
-        <a href="#trust">Trust Center</a><a href="#docs">Setup Guide</a><a href="#pricing">Pricing</a>
+        <a href="#trust">Trust Center</a><a href="#docs">Setup Guide</a><a href="#pricing">Pricing</a><a href="#" onclick="openSupport();return false">Support</a>
         <button id="navSignIn" class="btn-g" onclick="showView('login')">Sign In</button>
         <button id="navStart" class="btn" onclick="showView('signup')">Start Free</button>
         <button id="navConsole" class="btn hidden" onclick="showView('app');loadDash()">Open Console</button>
@@ -201,7 +201,7 @@
       </div>
       <div style="display:flex;gap:7px">
         <button class="btn-g" onclick="showView('landing')">Home</button>
-        <button class="btn-g" onclick="loadDash()">Refresh</button>
+        <button class="btn-g" onclick="openSupport()">Support</button><button class="btn-g" onclick="loadDash()">Refresh</button>
         <button class="btn-g btn-d" onclick="logout()">Sign Out</button>
       </div>
     </header>
@@ -260,6 +260,15 @@
 
 <script>
   let tok = localStorage.getItem("vlx_tok") || "";
+  function openSupport() {
+    vmTitle.textContent = "Veltrix Priority Support";
+    vmMsg.textContent = "Need help integrating Veltrix, verifying your domain, or activating Pro? Reach our engineering desk directly.";
+    vmBtns.innerHTML =
+      "<a class=\"btn\" style=\"text-decoration:none;display:block\" target=\"_blank\" href=\"https://wa.me/917666401052?text=Hi%20Veltrix%20Team%2C%20I%20need%20help%20with%20Veltrix%20AI%20Gateway\">Chat with Support on WhatsApp</a>" +
+      "<a class=\"btn btn-b\" style=\"text-decoration:none;display:block\" href=\"mailto:rameshwarkharade001@gmail.com?subject=Veltrix%20Support%20Request\">Email Engineering Desk</a>" +
+      "<button class=\"btn-g\" onclick=\"vModal.classList.add('hidden')\">Close</button>";
+    vModal.classList.remove("hidden");
+  }
   function showPopup(title, msg, showUpgrade) {
     vmTitle.textContent = title; vmMsg.textContent = msg;
     vmBtns.innerHTML = (showUpgrade

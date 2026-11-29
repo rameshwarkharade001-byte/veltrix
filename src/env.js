@@ -14,11 +14,10 @@ if (fs.existsSync(envPath)) {
 }
 
 function cleanUrl(u) {
-  let s = String(u || '').trim().replace(/^['"]|['"]$/g, '').replace(/\s+/g, '');
-  if (!s) return '';
-  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
-  s = s.replace(/^http:\/\//i, 'https://').replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
-  return s;
+  const m = String(u || "").match(/https?:\/\/[a-zA-Z0-9.-]+\.supabase\.co/i);
+  if (m) return m[0].replace(/^http:/i, "https:");
+  let s = String(u || "").trim().replace(/^['"]|['"]$/g, "").replace(/\s+/g, "");
+  return s.replace(/\/rest\/v1\/?$/i, "").replace(/\/+$/, "");
 }
 
 module.exports = {

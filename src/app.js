@@ -320,22 +320,37 @@ module.exports = async function handler(req, res) {
         cHit = await cache.lookupCache(cfg.company_id, provider, model || env.GEMINI_MODEL, red.sanitized);
         if (cHit.hit) {
           const ms = Date.now() - t0;
-          await db.insert('audit_logs', { company_id: cfg.company_id, status: 'CACHED', provider, threat_score: sec.threatScore, redacted_count: red.totalCount, saved_usd: AVG_COST, latency_ms: ms, summary: `${cHit.type} cache hit (sim: ${cHit.similarity})` });
+          await db.insert('audit_logs', { company_id: cfg.company_id, status: 'CACHED', provider, threat_score: sec.threatScore, redacted_count: totalRedacted, saved_usd: AVG_COST, latency_ms: ms, summary: `${cHit.type} cache hit (sim: ${cHit.similarity})` });
           return send(res, 200, {
             id: `chatcmpl-vlx-${Date.now()}`, object: 'chat.completion', model: cHit.model,
             choices: [{ index: 0, message: { role: 'assistant', content: cHit.reply }, finish_reason: 'stop' }],
-            veltrix: { status: 'CACHED', cache_type: cHit.type, similarity: cHit.similarity, redacted_secrets: red.detections, saved_usd: AVG_COST, latency_ms: ms }
+            veltrix: { status: 'CACHED', cache_type: cHit.type, similarity: cHit.similarity, redacted_secrets: red.detections, output_redacted: outputRedaction.detections, failover_used: failoverUsed, saved_usd: AVG_COST, latency_ms: ms }
           });
         }
       }
 
-      const ai = await proxy.callUpstreamAI({ provider, model, prompt: red.sanitized, providerKey });
+      let ai, failoverUsed = false;
+      try {
+        ai = await proxy.callUpstreamAI({ provider, model, prompt: red.sanitized, providerKey });
+      } catch (primaryErr) {
+        const fbProv = String(body.fallbackProvider || req.headers["x-fallback-provider"] || "").toLowerCase();
+        const fbKey = req.headers["x-fallback-key"] || body.fallbackKey || "";
+        if (fbProv) {
+          ai = await proxy.callUpstreamAI({ provider: fbProv, model: body.fallbackModel || "", prompt: red.sanitized, providerKey: fbKey });
+          failoverUsed = true;
+        } else {
+          throw primaryErr;
+        }
+      }
+      const outputRedaction = cfg.mask_pii ? fw.redactSecrets(ai.reply) : { sanitized: ai.reply, detections: [], totalCount: 0 };
+      ai.reply = outputRedaction.sanitized;
+      const totalRedacted = red.totalCount + outputRedaction.totalCount;
       if (cfg.semantic_cache && !comp.zero_data_retention && cHit.promptHash) {
         cache.storeCache({ companyId: cfg.company_id, provider: ai.providerUsed, model: ai.modelUsed, promptHash: cHit.promptHash, sanitizedPrompt: red.sanitized, embedding: cHit.embedding, reply: ai.reply });
       }
       const ms = Date.now() - t0;
-      const status = red.totalCount > 0 ? 'MASKED' : 'ALLOWED';
-      await db.insert('audit_logs', { company_id: cfg.company_id, status, provider: ai.providerUsed, threat_score: sec.threatScore, redacted_count: red.totalCount, saved_usd: 0, latency_ms: ms, summary: red.totalCount > 0 ? `Masked ${red.totalCount} secret(s) -> ${ai.modelUsed}` : `Clean -> ${ai.modelUsed}` });
+      const status = totalRedacted > 0 ? 'MASKED' : 'ALLOWED';
+      await db.insert('audit_logs', { company_id: cfg.company_id, status, provider: ai.providerUsed, threat_score: sec.threatScore, redacted_count: red.totalCount, saved_usd: 0, latency_ms: ms, summary: (failoverUsed ? `[FAILOVER] ` : ``) + (totalRedacted > 0 ? `Masked ${totalRedacted} in/out secret(s) -> ${ai.modelUsed}` : `Clean -> ${ai.modelUsed}`) });
       return send(res, 200, {
         id: `chatcmpl-vlx-${Date.now()}`, object: 'chat.completion', model: ai.modelUsed,
         choices: [{ index: 0, message: { role: 'assistant', content: ai.reply }, finish_reason: 'stop' }],

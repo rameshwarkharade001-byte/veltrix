@@ -1,3 +1,4 @@
+const dns = require('dns').promises;
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
@@ -79,7 +80,8 @@ const sessionOf = (req) => { const d = auth.verifyToken(bearer(req)); return d?.
 
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, {});
-  const pathname = new URL(req.url, `http://${req.headers.host || 'localhost'}`).pathname;
+  const _u = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = _u.searchParams.get('__path') || _u.pathname;
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'edge').split(',')[0].trim();
 
   try {
@@ -192,6 +194,20 @@ module.exports = async function handler(req, res) {
         const id = pathname.split('/').pop();
         await db.remove('api_keys', `id=eq.${encodeURIComponent(id)}&company_id=eq.${s.companyId}`);
         return send(res, 200, { deleted: true });
+      }
+
+      if (req.method === "POST" && pathname === "/api/company/verify-domain") {
+        const { domain } = await readJson(req);
+        const clean = String(domain || "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
+        if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(clean)) return send(res, 400, { error: "Enter valid domain like company.com" });
+        const expected = "veltrix-verify=" + String(s.companyId).slice(0, 12);
+        let txt = [];
+        try { txt = (await dns.resolveTxt(clean)).flat(); } catch {}
+        if (!txt.some((t) => String(t).includes(expected))) {
+          return send(res, 400, { error: "DNS TXT record not found yet. Add TXT: " + expected, expected });
+        }
+        await db.update("companies", "id=eq." + s.companyId, { verified_domain: clean });
+        return send(res, 200, { verified: true, domain: clean });
       }
 
       if (req.method === 'PATCH' && pathname === '/api/company/settings') {

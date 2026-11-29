@@ -242,6 +242,17 @@ module.exports = async function handler(req, res) {
         return send(res, 200, { upgraded: true, plan: isYr ? "pro_yearly" : "pro_monthly" });
       }
 
+      if (req.method === "POST" && pathname === "/api/billing/request-upgrade") {
+        const { plan, contact } = await readJson(req);
+        const pLabel = plan === "pro_yearly" ? "PRO_YEARLY (INR 14,999/yr)" : "PRO_MONTHLY (INR 1,499/mo)";
+        await db.insert("audit_logs", {
+          company_id: s.companyId, status: "ALLOWED", provider: "billing",
+          threat_score: 0, redacted_count: 0, saved_usd: 0, latency_ms: 1,
+          summary: "UPGRADE REQUEST: " + pLabel + (contact ? " | Contact: " + String(contact).slice(0, 80) : "")
+        });
+        return send(res, 200, { requested: true, message: "Upgrade request received for " + pLabel + ". Our team will send your UPI / Invoice activation link shortly." });
+      }
+
       if (req.method === 'PATCH' && pathname === '/api/company/settings') {
         const b = await readJson(req);
         const patch = {};

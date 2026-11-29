@@ -10,7 +10,7 @@
   html { scroll-behavior:smooth; }
   body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:radial-gradient(circle at 85% 0%,rgba(249,115,22,.16),transparent 42%),radial-gradient(circle at 10% 10%,rgba(37,99,235,.18),var(--bg) 52%); color:var(--txt); min-height:100vh; line-height:1.5; }
   .notice { background:rgba(16,185,129,.12); border-bottom:1px solid rgba(16,185,129,.28); color:#a7f3d0; font-size:.73rem; text-align:center; padding:7px 10px; }
-  .wrap { max-width:1140px; margin:0 auto; padding:14px; }
+  .wrap { max-width:1280px; margin:0 auto; padding:14px; }
   .hidden { display:none !important; }
   .nav { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px; border-radius:15px; background:rgba(9,13,24,.9); border:1px solid var(--bdr); backdrop-filter:blur(16px); position:sticky; top:8px; z-index:30; }
   .brand { display:flex; align-items:center; gap:9px; font-weight:800; letter-spacing:.6px; cursor:pointer; }
@@ -113,9 +113,30 @@
     <div class="sec" id="pricing"><h2>Simple, Transparent Pricing</h2><p class="muted">Start free with daily quota. Scale monthly or save 28% annually.</p></div>
     <section class="g3">
       <div class="card"><h3>Free Sandbox</h3><div class="price">$0 <span>/ forever</span></div><ul class="plist"><li>50 inspected requests / day</li><li>1 Active Veltrix API Key</li><li>11 Secret &amp; PII Redactors + ZDR</li><li>Live Security Audit Log</li></ul><button class="btn-g" style="width:100%" onclick="showView('signup')">Start Free</button></div>
-      <div class="card" style="border-color:rgba(249,115,22,.65)"><h3>Pro Monthly</h3><div class="price">$29 <span>/ month</span></div><ul class="plist"><li>100,000 inspected requests / mo</li><li>10 Active API Keys</li><li>Dual-Layer AI Judge + Semantic Cache</li><li>Custom Blocked Words + Webhooks</li></ul><button class="btn" style="width:100%" onclick="showView('signup')">Choose Monthly</button></div>
-      <div class="card"><h3>Pro Yearly</h3><div class="price">$249 <span>/ year</span></div><ul class="plist"><li>1,500,000 inspected requests / yr (Save 28%)</li><li>25 Active API Keys + DNS Verified Badge</li><li>Priority Security Support &amp; SLA</li><li>Full Compliance Audit Export</li></ul><button class="btn-g" style="width:100%" onclick="showView('signup')">Choose Yearly</button></div>
+      <div class="card" style="border-color:rgba(249,115,22,.65)"><h3>Pro Monthly</h3><div class="price">₹1,499 <span>/ mo ($19)</span></div><ul class="plist"><li>1,000,000 inspected requests / mo</li><li>10 Active API Keys</li><li>Dual-Layer AI Judge + Semantic Cache</li><li>Custom Blocked Words + Webhooks</li></ul><button class="btn" style="width:100%" onclick="showView('signup')">Choose Monthly</button></div>
+      <div class="card"><h3>Pro Yearly</h3><div class="price">₹14,999 <span>/ yr ($179)</span></div><ul class="plist"><li>1,500,000 inspected requests / yr (Save 28%)</li><li>25 Active API Keys + DNS Verified Badge</li><li>Priority Security Support &amp; SLA</li><li>Full Compliance Audit Export</li></ul><button class="btn-g" style="width:100%" onclick="showView('signup')">Choose Yearly</button></div>
     </section>
+    
+    <div class="sec" id="compare"><h2>Why Companies Choose Veltrix</h2><p class="muted">Traditional web firewalls cannot read LLM prompts or prevent AI secret leaks.</p></div>
+    <section class="card" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Capability</th><th>Raw LLM API</th><th>Web WAF (Traditional)</th><th style="color:#fb923c">Veltrix AI Cloud</th></tr></thead>
+        <tbody>
+          <tr><td>Prompt Injection &amp; Jailbreak Shield</td><td class="muted">None</td><td class="muted">None</td><td><span class="badge b-CACHED">Dual-Layer L1+L2</span></td></tr>
+          <tr><td>India PII (Aadhaar, PAN, +91) + API Key Masking</td><td class="muted">Leaked to LLM</td><td class="muted">Not detected</td><td><span class="badge b-CACHED">11 Auto Redactors</span></td></tr>
+          <tr><td>Semantic Vector Cost Cache (30-50% Savings)</td><td class="muted">Pay every call</td><td class="muted">Exact static only</td><td><span class="badge b-CACHED">Real Embeddings</span></td></tr>
+          <tr><td>Zero Data Retention (ZDR) &amp; Custom Keywords</td><td class="muted">Provider logs</td><td class="muted">N/A</td><td><span class="badge b-CACHED">1-Click Enforced</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="sec" id="faq"><h2>Enterprise Security &amp; Compliance FAQ</h2><p class="muted">Aligned with India DPDP Act, GDPR, and Zero-Trust Architecture.</p></div>
+    <section class="g3">
+      <div class="card"><h3>Can Veltrix see our private prompts?</h3><p class="muted" style="margin-top:6px">No. With Zero Data Retention (ZDR) enabled, raw prompts and LLM answers are never written to our database — only anonymized threat metrics.</p></div>
+      <div class="card"><h3>Is one company isolated from another?</h3><p class="muted" style="margin-top:6px">Yes. Every workspace uses strict UUID tenant isolation, SHA-256 hashed API keys, scrypt password locks, and DNS TXT domain verification.</p></div>
+      <div class="card"><h3>How fast is integration?</h3><p class="muted" style="margin-top:6px">Under 60 seconds. Generate a <code>vlx_live_</code> key, swap one API endpoint URL, and your existing Gemini, OpenAI, or Groq app is protected instantly.</p></div>
+    </section>
+  
     <footer>VELTRIX CLOUD INC. · Zero-Trust AI Firewall · Trust Center · Zero Data Retention · Global Serverless Edge</footer>
   </div>
   <div id="loginView" class="card auth-card hidden">
@@ -242,29 +263,21 @@
   function showPopup(title, msg, showUpgrade) {
     vmTitle.textContent = title; vmMsg.textContent = msg;
     vmBtns.innerHTML = (showUpgrade
-      ? "<button class=\"btn\" onclick=\"startPay('pro_monthly')\">Upgrade Pro Monthly — ₹2,499 / mo</button>" +
-        "<button class=\"btn btn-b\" onclick=\"startPay('pro_yearly')\">Upgrade Pro Yearly — ₹20,999 / yr (Save 28%)</button>"
+      ? "<button class=\"btn\" onclick=\"startPay('pro_monthly')\">Upgrade Pro Monthly — ₹1,499 / mo</button>" +
+        "<button class=\"btn btn-b\" onclick=\"startPay('pro_yearly')\">Upgrade Pro Yearly — ₹14,999 / yr (Save 17%)</button>"
       : "") + "<button class=\"btn-g\" onclick=\"vModal.classList.add('hidden')\">Close</button>";
     vModal.classList.remove("hidden");
   }
   async function startPay(plan) {
     if (!tok) { vModal.classList.add("hidden"); return showView("signup"); }
-    const r = await fetch("/api/billing/create-order", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok }, body: JSON.stringify({ plan }) });
-    const d = await r.json();
-    if (!r.ok) return showPopup("Payment Setup Pending", d.error || "Could not start checkout.", false);
-    vModal.classList.add("hidden");
-    const rzp = new Razorpay({
-      key: d.keyId, amount: d.amount, currency: d.currency, order_id: d.orderId,
-      name: "Veltrix Cloud", description: plan === "pro_yearly" ? "Pro Yearly Plan" : "Pro Monthly Plan",
-      theme: { color: "#f97316" },
-      handler: async function(resp) {
-        const vr = await fetch("/api/billing/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok }, body: JSON.stringify({ ...resp, plan }) });
-        const vd = await vr.json();
-        showPopup(vr.ok ? "Welcome to Veltrix Pro!" : "Verification Issue", vr.ok ? "Your plan is now upgraded and all Pro limits are unlocked." : (vd.error || "Contact support"), false);
-        loadDash();
-      }
+    const contact = prompt("Enter your WhatsApp or Work Email for instant UPI / Invoice activation:") || "";
+    const r = await fetch("/api/billing/request-upgrade", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
+      body: JSON.stringify({ plan, contact })
     });
-    rzp.open();
+    const d = await r.json();
+    showPopup(r.ok ? "Pro Upgrade Requested!" : "Request Error", d.message || d.error || "Submitted.", false);
+    if (r.ok) loadDash();
   }
   const origin = window.location.origin;
   function showCode(l) {

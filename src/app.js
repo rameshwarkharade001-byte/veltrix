@@ -14,7 +14,7 @@ const AVG_COST = 0.0045;
 const buckets = new Map();
 const loginTries = new Map();
 const FAKE_DOMAINS = new Set(['tempmail.com','mailinator.com','yopmail.com','guerrillamail.com','10minutemail.com','trashmail.com','sharklasers.com','getnada.com','dispostable.com']);
-const PLAN_KEYS = { free: 1, growth: 10, enterprise: 100 };
+const PLAN_KEYS = { free: 1, pro_monthly: 10, pro_yearly: 25, growth: 10, enterprise: 100 };
 
 const SEC_HEADERS = {
   'X-Frame-Options': 'DENY',
@@ -215,7 +215,12 @@ module.exports = async function handler(req, res) {
         const patch = {};
         if (b.webhook_url !== undefined) patch.webhook_url = String(b.webhook_url || '').trim();
         if (b.zero_data_retention !== undefined) patch.zero_data_retention = Boolean(b.zero_data_retention);
-        if (b.custom_blocked_words !== undefined) patch.custom_blocked_words = String(b.custom_blocked_words || '').slice(0, 500);
+        const cPlanRows = await db.select("companies", "id=eq." + s.companyId + "&select=plan&limit=1");
+        const cPlan = (cPlanRows?.[0]?.plan || "free").toLowerCase();
+        if (cPlan === "free" && ((b.custom_blocked_words && b.custom_blocked_words.trim()) || (b.webhook_url && b.webhook_url.trim()))) {
+          return send(res, 403, { error: "Custom Blocked Keywords & Webhooks require Pro Plan ($29/mo)." });
+        }
+        if (b.custom_blocked_words !== undefined) patch.custom_blocked_words = String(b.custom_blocked_words || "").slice(0, 500);
         await db.update('companies', `id=eq.${s.companyId}`, patch);
         return send(res, 200, { saved: true });
       }

@@ -25,6 +25,6 @@ module.exports = {
   get SUPABASE_URL() { return cleanUrl(process.env.SUPABASE_URL); },
   get SUPABASE_SERVICE_KEY() { return String(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim(); },
   get GEMINI_API_KEY() { return String(process.env.GEMINI_API_KEY || '').trim(); },
-  get GEMINI_MODEL() { return String(process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(); },
+  get GEMINI_MODEL() { return String(process.env.GEMINI_MODEL || 'gemini-3.5-flash').trim(); },
   get JWT_SECRET() { return String(process.env.JWT_SECRET || 'veltrix_secret_9988').trim(); }
 };

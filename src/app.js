@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const dns = require('dns').promises;
 const fs = require('fs');
 const path = require('path');
@@ -208,6 +209,37 @@ module.exports = async function handler(req, res) {
         }
         await db.update("companies", "id=eq." + s.companyId, { verified_domain: clean });
         return send(res, 200, { verified: true, domain: clean });
+      }
+
+      if (req.method === "POST" && pathname === "/api/billing/create-order") {
+        if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+          return send(res, 503, { error: "Razorpay keys not added in Vercel Environment Variables yet." });
+        }
+        const { plan } = await readJson(req);
+        const isYr = plan === "pro_yearly";
+        const amount = isYr ? 2099900 : 249900; // paise: INR 20,999 or INR 2,499
+        const payload = JSON.stringify({ amount, currency: "INR", receipt: "vlx_" + Date.now() });
+        const basic = Buffer.from(env.RAZORPAY_KEY_ID + ":" + env.RAZORPAY_KEY_SECRET).toString("base64");
+        const order = await new Promise((resolve, reject) => {
+          const r = https.request({
+            hostname: "api.razorpay.com", path: "/v1/orders", method: "POST",
+            headers: { Authorization: "Basic " + basic, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
+          }, (res2) => {
+            let raw = ""; res2.on("data", (c) => (raw += c));
+            res2.on("end", () => { try { const j = JSON.parse(raw); res2.statusCode >= 400 ? reject(new Error(j.error?.description || "Razorpay error")) : resolve(j); } catch { reject(new Error("Invalid Razorpay response")); } });
+          });
+          r.on("error", reject); r.write(payload); r.end();
+        });
+        return send(res, 200, { keyId: env.RAZORPAY_KEY_ID, orderId: order.id, amount: order.amount, currency: order.currency, plan: isYr ? "pro_yearly" : "pro_monthly" });
+      }
+
+      if (req.method === "POST" && pathname === "/api/billing/verify") {
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, plan } = await readJson(req);
+        const expected = crypto.createHmac("sha256", env.RAZORPAY_KEY_SECRET).update(razorpay_order_id + "|" + razorpay_payment_id).digest("hex");
+        if (expected !== razorpay_signature) return send(res, 400, { error: "Invalid payment signature." });
+        const isYr = plan === "pro_yearly";
+        await db.update("companies", "id=eq." + s.companyId, { plan: isYr ? "pro_yearly" : "pro_monthly", monthly_limit: isYr ? 1500000 : 100000 });
+        return send(res, 200, { upgraded: true, plan: isYr ? "pro_yearly" : "pro_monthly" });
       }
 
       if (req.method === 'PATCH' && pathname === '/api/company/settings') {

@@ -1,3 +1,6 @@
+const { redactIndianPII, scanInjection } = require("./shield");
+const { enforceRateLimit } = require("./rateLimit");
+const { sendError, logRequestAsync } = require("./analytics");
 const { handleHealth } = require("./health");
 const crypto = require('crypto');
 const dns = require('dns').promises;
@@ -294,6 +297,18 @@ module.exports = async function handler(req, res) {
       const providerKey = req.headers['x-provider-key'] || body.providerKey || '';
       const rawPrompt = Array.isArray(body.messages) ? body.messages.map((m) => m.content).join('\n') : String(body.prompt || '').trim();
       if (!rawPrompt) return send(res, 400, { error: 'Provide messages[] or prompt.' });
+    const rl = enforceRateLimit(cfg.key_hash || ip, 30, 166);
+    if (!rl.allowed) {
+      logRequestAsync({ apiKeyHash: cfg.key_hash, provider: 'gateway', statusCode: 429, blocked: true });
+      return sendError(res, 429, 'RATE_LIMIT_EXCEEDED', 'Free limit reached (30/min, 5000/mo).', { retryAfter: rl.retryAfter });
+    }
+    const inj = scanInjection(rawPrompt);
+    if (inj.blocked) {
+      logRequestAsync({ apiKeyHash: cfg.key_hash, provider: 'shield', statusCode: 403, blocked: true, threatScore: inj.score });
+      return sendError(res, 403, 'PROMPT_INJECTION_BLOCKED', 'Blocked by Veltrix Injection Shield.', { score: inj.score, hits: inj.hits });
+    }
+    const pii = redactIndianPII(rawPrompt);
+    if (pii.count > 0) logRequestAsync({ apiKeyHash: cfg.key_hash, provider: 'pii-redactor', statusCode: 200, piiCount: pii.count });
 
       // Custom Company Blocked Keywords
       const customWords = String(comp.custom_blocked_words || '').split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);

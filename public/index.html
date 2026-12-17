@@ -397,5 +397,22 @@
   async function runTest(){ if(!tKey.value.trim()){tOut.textContent='Generate key first.';return;} tOut.textContent='Inspecting...'; const r=await fetch('/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tKey.value.trim()},body:JSON.stringify({provider:'gemini',prompt:tPrompt.value})}); tOut.textContent=JSON.stringify(await r.json(),null,2); loadDash(); }
 </script>
 <div id="vModal" class="v-modal-bg hidden"><div class="v-modal"><h3 id="vmTitle">Veltrix Notice</h3><p id="vmMsg"></p><div id="vmBtns" class="v-acts"></div></div></div>
+
+<footer style="text-align:center;padding:24px 14px 40px;border-top:1px solid rgba(255,255,255,.1);margin-top:32px;font:400 12px/1.7 system-ui,sans-serif;color:#94a3b8">
+  <div style="margin-bottom:10px"><script src="/badge.js"></script></div>
+  <div>
+    <a href="#" onclick="openVxLegal('privacy');return false" style="color:#cbd5e1;margin:0 8px">Privacy Policy</a>·
+    <a href="#" onclick="openVxLegal('terms');return false" style="color:#cbd5e1;margin:0 8px">Terms of Service</a>·
+    <a href="#" onclick="openVxLegal('dpdp');return false" style="color:#cbd5e1;margin:0 8px">India DPDP Compliance</a>
+  </div>
+  <div style="margin-top:6px;opacity:.75">© 2026 Veltrix AI Security Gateway · Zero-Trust Edge</div>
+</footer>
+<div id="vx-cookie"><span>We use essential cookies only for login security & gateway protection (DPDP compliant).</span><button onclick="localStorage.setItem('vx_ck','1');this.parentNode.remove()">Accept</button></div>
+<div id="vx-legal-bg" onclick="this.style.display='none'"><div id="vx-legal-box" onclick="event.stopPropagation()"><h3 id="vx-lt"></h3><p id="vx-lb"></p><button onclick="document.getElementById('vx-legal-bg').style.display='none'" style="margin-top:10px;background:#1e293b;color:#fff;border:0;padding:7px 14px;border-radius:8px;cursor:pointer">Close</button></div></div>
+<script>
+if(localStorage.getItem('vx_ck'))document.getElementById('vx-cookie')?.remove();
+const VX_DOCS={privacy:['Privacy Policy','Veltrix processes prompts in RAM only. With Zero Data Retention (ZDR) ON, raw prompts and AI replies are never stored.'],terms:['Terms of Service','Veltrix provides an API security gateway on a best-effort basis. Free tier allows 30 RPM and ~5,000 requests/month.'],dpdp:['India DPDP Act Compliance','Built for India: Aadhaar, PAN, UPI IDs, and +91 phone numbers are redacted into [REDACTED] before reaching external LLMs.']};
+function openVxLegal(k){const d=VX_DOCS[k];if(!d)return;document.getElementById('vx-lt').textContent=d[0];document.getElementById('vx-lb').textContent=d[1];document.getElementById('vx-legal-bg').style.display='flex';}
+</script>
 </body>
 </html>

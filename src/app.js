@@ -1,3 +1,4 @@
+const { handleHealth } = require("./health");
 const crypto = require('crypto');
 const dns = require('dns').promises;
 const fs = require('fs');

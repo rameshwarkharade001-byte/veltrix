@@ -92,7 +92,8 @@ module.exports = async function handler(req, res) {
       res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html);
     }
-    if (req.method === 'GET' && pathname === '/health') return send(res, 200, { status: 'ok', service: 'Veltrix v2 Edge' });
+    if (req.method === "GET" && pathname === "/api/health") return await handleHealth(req, res);
+    if (req.method === "GET" && pathname === "/health") return send(res, 200, { status: 'ok', service: 'Veltrix v2 Edge' });
     if (req.method === 'GET' && pathname === '/api/public-config') {
       return send(res, 200, { supabaseUrl: env.SUPABASE_URL, googleAuthReady: Boolean(env.SUPABASE_URL) });
     }

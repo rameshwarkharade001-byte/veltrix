@@ -1,0 +1,15 @@
+name: Veltrix Keep-Alive
+
+on:
+  schedule:
+    - cron: '0 6 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-veltrix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Veltrix Health Endpoint
+        run: |
+          curl --fail --silent --show-error --max-time 15 \
+            https://veltrixclaud.vercel.app/api/health

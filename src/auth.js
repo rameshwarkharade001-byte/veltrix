@@ -28,7 +28,9 @@ function verifyToken(tok) {
     const [h, b, sig] = String(tok || '').split('.');
     if (!h || !b || !sig) return null;
     const expSig = crypto.createHmac('sha256', env.JWT_SECRET).update(`${h}.${b}`).digest('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-    if (sig !== expSig) return null;
+    const sigBuf = Buffer.from(sig);
+    const expSigBuf = Buffer.from(expSig);
+    if (sigBuf.length !== expSigBuf.length || !crypto.timingSafeEqual(sigBuf, expSigBuf)) return null;
     const data = JSON.parse(Buffer.from(b.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
     return data.exp && data.exp < Math.floor(Date.now() / 1000) ? null : data;
   } catch { return null; }

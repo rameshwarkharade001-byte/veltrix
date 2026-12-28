@@ -16,7 +16,6 @@ const cache = require('./cache');
 const proxy = require('./proxy');
 
 const AVG_COST = 0.0045;
-const buckets = new Map();
 const loginTries = new Map();
 const FAKE_DOMAINS = new Set(['tempmail.com','mailinator.com','yopmail.com','guerrillamail.com','10minutemail.com','trashmail.com','sharklasers.com','getnada.com','dispostable.com']);
 const PLAN_KEYS = { free: 1, pro_monthly: 10, pro_yearly: 25, growth: 10, enterprise: 100 };
@@ -27,6 +26,53 @@ const SEC_HEADERS = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
 };
+
+// In-memory TTL caches for fast key & company lookups under free-tier constraints
+const keyCache = new Map();
+const companyCache = new Map();
+const usageCache = new Map();
+const CACHE_TTL_MS = 60000; // 60s
+
+async function getCachedKey(keyHash) {
+  const cached = keyCache.get(keyHash);
+  if (cached && Date.now() < cached.exp) return cached.val;
+  try {
+    const kRows = await db.select('api_keys', `key_hash=eq.${keyHash}&active=eq.true&limit=1`);
+    if (!kRows?.length) return null;
+    const val = kRows[0];
+    keyCache.set(keyHash, { val, exp: Date.now() + CACHE_TTL_MS });
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+async function getCachedCompany(companyId) {
+  const cached = companyCache.get(companyId);
+  if (cached && Date.now() < cached.exp) return cached.val;
+  let val = { plan: 'free', monthly_limit: 100, zero_data_retention: true, custom_blocked_words: '' };
+  try {
+    const compRows = await db.select('companies', `id=eq.${companyId}&select=plan,monthly_limit,webhook_url,zero_data_retention,custom_blocked_words&limit=1`);
+    if (compRows?.length) val = compRows[0];
+  } catch {}
+  companyCache.set(companyId, { val, exp: Date.now() + CACHE_TTL_MS });
+  return val;
+}
+
+async function getCachedUsage(companyId) {
+  const cached = usageCache.get(companyId);
+  if (cached && Date.now() < cached.exp) {
+    cached.count++;
+    return cached.count;
+  }
+  let count = 0;
+  try {
+    const logs = await db.select('audit_logs', `company_id=eq.${companyId}&provider=neq.billing&select=id&limit=1000`);
+    count = (logs || []).length;
+  } catch {}
+  usageCache.set(companyId, { count, exp: Date.now() + 30000 });
+  return count;
+}
 
 function allowRate(map, id, limit, winMs) {
   const now = Date.now();
@@ -40,20 +86,38 @@ function allowRate(map, id, limit, winMs) {
 function readJson(req) {
   if (req.body && typeof req.body === 'object') return Promise.resolve(req.body);
   return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (c) => { raw += c; if (raw.length > 1048576) { req.destroy(); reject(new Error('Body too large')); } });
-    req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch { reject(new Error('Invalid JSON')); } });
+    let bytes = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      bytes += c.length;
+      if (bytes > 1048576) {
+        req.destroy();
+        reject(new Error('Payload Too Large: maximum request size is 1MB'));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error('Invalid JSON format'));
+      }
+    });
     req.on('error', reject);
   });
 }
 
-function send(res, code, data) {
+function send(res, code, data, extraHeaders = {}) {
   res.writeHead(code, {
     ...SEC_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-provider-key, x-provider'
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-provider-key, x-provider, x-fallback-provider, x-fallback-key, x-fallback-model',
+    'Access-Control-Expose-Headers': 'Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset',
+    ...extraHeaders
   });
   res.end(JSON.stringify(data));
 }
@@ -64,7 +128,7 @@ function supabaseAuthReq(method, authPath, headers, body = null) {
     const payload = body !== null ? JSON.stringify(body) : null;
     const h = { apikey: env.SUPABASE_SERVICE_KEY, ...headers };
     if (payload !== null) { h['Content-Type'] = 'application/json'; h['Content-Length'] = Buffer.byteLength(payload); }
-    const r = https.request({ hostname: u.hostname, port: 443, path: u.pathname + u.search, method, headers: h, timeout: 12000 }, (res) => {
+    const r = https.request({ hostname: u.hostname, port: 443, path: u.pathname + u.search, method, headers: h, timeout: 8000 }, (res) => {
       let raw = '';
       res.on('data', (c) => (raw += c));
       res.on('end', () => {
@@ -147,7 +211,7 @@ module.exports = async function handler(req, res) {
       return send(res, 200, { token: auth.signToken({ companyId: c.id, email: c.email, name: c.name }), company: { id: c.id, name: c.name, email: c.email, plan: c.plan || 'free' } });
     }
 
-    // FORGOT PASSWORD (Triggers Supabase Auth Recovery Email)
+    // FORGOT PASSWORD
     if (req.method === 'POST' && pathname === '/api/auth/forgot') {
       const { email, redirectTo } = await readJson(req);
       const em = String(email || '').trim().toLowerCase();
@@ -199,6 +263,7 @@ module.exports = async function handler(req, res) {
       if (req.method === 'DELETE' && pathname.startsWith('/api/keys/')) {
         const id = pathname.split('/').pop();
         await db.remove('api_keys', `id=eq.${encodeURIComponent(id)}&company_id=eq.${s.companyId}`);
+        keyCache.clear();
         return send(res, 200, { deleted: true });
       }
 
@@ -213,16 +278,17 @@ module.exports = async function handler(req, res) {
           return send(res, 400, { error: "DNS TXT record not found yet. Add TXT: " + expected, expected });
         }
         await db.update("companies", "id=eq." + s.companyId, { verified_domain: clean });
+        companyCache.delete(s.companyId);
         return send(res, 200, { verified: true, domain: clean });
       }
 
       if (req.method === "POST" && pathname === "/api/billing/create-order") {
         if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
-          return send(res, 503, { error: "Razorpay keys not added in Vercel Environment Variables yet." });
+          return send(res, 503, { error: "Razorpay keys not configured in environment variables." });
         }
         const { plan } = await readJson(req);
         const isYr = plan === "pro_yearly";
-        const amount = isYr ? 2099900 : 249900; // paise: INR 20,999 or INR 2,499
+        const amount = isYr ? 2099900 : 249900;
         const payload = JSON.stringify({ amount, currency: "INR", receipt: "vlx_" + Date.now() });
         const basic = Buffer.from(env.RAZORPAY_KEY_ID + ":" + env.RAZORPAY_KEY_SECRET).toString("base64");
         const order = await new Promise((resolve, reject) => {
@@ -244,6 +310,7 @@ module.exports = async function handler(req, res) {
         if (expected !== razorpay_signature) return send(res, 400, { error: "Invalid payment signature." });
         const isYr = plan === "pro_yearly";
         await db.update("companies", "id=eq." + s.companyId, { plan: isYr ? "pro_yearly" : "pro_monthly", monthly_limit: isYr ? 1500000 : 100000 });
+        companyCache.delete(s.companyId);
         return send(res, 200, { upgraded: true, plan: isYr ? "pro_yearly" : "pro_monthly" });
       }
 
@@ -255,128 +322,268 @@ module.exports = async function handler(req, res) {
           threat_score: 0, redacted_count: 0, saved_usd: 0, latency_ms: 1,
           summary: "UPGRADE REQUEST: " + pLabel + (contact ? " | Contact: " + String(contact).slice(0, 80) : "")
         });
-        return send(res, 200, { requested: true, message: "Upgrade request received for " + pLabel + ". Our team will send your UPI / Invoice activation link shortly." });
+        return send(res, 200, { requested: true, message: "Upgrade request received for " + pLabel + ". Our team will send your activation link shortly." });
       }
 
       if (req.method === 'PATCH' && pathname === '/api/company/settings') {
         const b = await readJson(req);
         const patch = {};
-        if (b.webhook_url !== undefined) patch.webhook_url = String(b.webhook_url || '').trim();
+        if (b.webhook_url !== undefined) {
+          const rawUrl = String(b.webhook_url || '').trim();
+          if (rawUrl) {
+            const check = await proxy.isSafePublicUrl(rawUrl);
+            if (!check.safe) {
+              return send(res, 400, { error: `Invalid or unsafe webhook URL: ${check.reason}` });
+            }
+            patch.webhook_url = check.url;
+          } else {
+            patch.webhook_url = '';
+          }
+        }
         if (b.zero_data_retention !== undefined) patch.zero_data_retention = Boolean(b.zero_data_retention);
         const cPlanRows = await db.select("companies", "id=eq." + s.companyId + "&select=plan&limit=1");
         const cPlan = (cPlanRows?.[0]?.plan || "free").toLowerCase();
-        if (cPlan === "free" && ((b.custom_blocked_words && b.custom_blocked_words.trim()) || (b.webhook_url && b.webhook_url.trim()))) {
-          return send(res, 403, { error: "Custom Blocked Keywords & Webhooks require Pro Plan ($29/mo)." });
+        if (cPlan === "free" && ((b.custom_blocked_words && b.custom_blocked_words.trim()) || (patch.webhook_url && patch.webhook_url.trim()))) {
+          return send(res, 403, { error: "Custom Blocked Keywords & Webhooks require Pro Plan." });
         }
         if (b.custom_blocked_words !== undefined) patch.custom_blocked_words = String(b.custom_blocked_words || "").slice(0, 500);
         await db.update('companies', `id=eq.${s.companyId}`, patch);
+        companyCache.delete(s.companyId);
         return send(res, 200, { saved: true });
       }
     }
 
-    // GATEWAY /v1/chat/completions
+    // GATEWAY /v1/chat/completions (OpenAI-compatible)
     if (req.method === 'POST' && pathname === '/v1/chat/completions') {
       const t0 = Date.now();
       const rawKey = bearer(req);
       if (!rawKey.startsWith('vlx_live_')) return send(res, 401, { error: 'Use Authorization: Bearer vlx_live_...' });
-      const kRows = await db.select('api_keys', `key_hash=eq.${auth.hashApiKey(rawKey)}&active=eq.true&limit=1`);
-      if (!kRows?.length) return send(res, 401, { error: 'Invalid or revoked Veltrix key.' });
-      const cfg = kRows[0];
-      if (!allowRate(buckets, cfg.id, 60, 60000)) return send(res, 429, { error: 'Rate limit exceeded (60 req/min).' });
 
-      const [compRows, usedLogs] = await Promise.all([
-        db.select('companies', `id=eq.${cfg.company_id}&select=plan,monthly_limit,webhook_url,zero_data_retention,custom_blocked_words&limit=1`),
-        db.select('audit_logs', `company_id=eq.${cfg.company_id}&provider=neq.billing&select=id&limit=1000`)
-      ]);
-      const comp = compRows?.[0] || { plan: 'free', monthly_limit: 100, zero_data_retention: true, custom_blocked_words: '' };
-      if ((usedLogs || []).length >= (comp.monthly_limit || 100)) return send(res, 402, { error: `Monthly quota reached on ${comp.plan.toUpperCase()} plan.` });
+      const keyHash = auth.hashApiKey(rawKey);
+      const cfg = await getCachedKey(keyHash);
+      if (!cfg) return send(res, 401, { error: 'Invalid or revoked Veltrix key.' });
+
+      // Unified in-memory rate limiting
+      const rl = enforceRateLimit(cfg.key_hash || ip, 60, 5000);
+      if (!rl.allowed) {
+        logRequestAsync({ apiKeyHash: cfg.key_hash, provider: 'gateway', statusCode: 429, blocked: true });
+        return sendError(res, 429, 'RATE_LIMIT_EXCEEDED', 'Rate limit exceeded (60 req/min).', { retryAfter: rl.retryAfter });
+      }
+
+      // Quota check with fast caching
+      const comp = await getCachedCompany(cfg.company_id);
+      const usedRequests = await getCachedUsage(cfg.company_id);
+      if (usedRequests >= (comp.monthly_limit || 100)) {
+        return send(res, 402, { error: `Monthly quota reached on ${comp.plan.toUpperCase()} plan.` });
+      }
 
       const body = await readJson(req);
       const provider = String(body.provider || req.headers['x-provider'] || 'gemini').toLowerCase();
       const model = body.model || '';
       const providerKey = req.headers['x-provider-key'] || body.providerKey || '';
-      const rawPrompt = Array.isArray(body.messages) ? body.messages.map((m) => m.content).join('\n') : String(body.prompt || '').trim();
-      if (!rawPrompt) return send(res, 400, { error: 'Provide messages[] or prompt.' });
-    const rl = enforceRateLimit(cfg.key_hash || ip, 30, 166);
-    if (!rl.allowed) {
-      logRequestAsync({ apiKeyHash: cfg.key_hash, provider: 'gateway', statusCode: 429, blocked: true });
-      return sendError(res, 429, 'RATE_LIMIT_EXCEEDED', 'Free limit reached (30/min, 5000/mo).', { retryAfter: rl.retryAfter });
-    }
-    const inj = scanInjection(rawPrompt);
-    if (inj.blocked) {
-      logRequestAsync({ apiKeyHash: cfg.key_hash, provider: 'shield', statusCode: 403, blocked: true, threatScore: inj.score });
-      return sendError(res, 403, 'PROMPT_INJECTION_BLOCKED', 'Blocked by Veltrix Injection Shield.', { score: inj.score, hits: inj.hits });
-    }
-    const pii = redactIndianPII(rawPrompt);
-    if (pii.count > 0) logRequestAsync({ apiKeyHash: cfg.key_hash, provider: 'pii-redactor', statusCode: 200, piiCount: pii.count });
+      const isStream = Boolean(body.stream);
 
-      // Custom Company Blocked Keywords
-      const customWords = String(comp.custom_blocked_words || '').split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);
+      // Multi-turn message array extraction
+      const messages = Array.isArray(body.messages) && body.messages.length
+        ? body.messages
+        : (body.prompt ? [{ role: 'user', content: String(body.prompt) }] : []);
+
+      if (!messages.length) return send(res, 400, { error: 'Provide messages[] or prompt.' });
+
+      const rawPrompt = messages
+        .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '')))
+        .join('\n');
+
+      // 1. Custom Company Blocked Keywords Policy
+      const customWords = String(comp.custom_blocked_words || '')
+        .split(',')
+        .map((w) => w.trim().toLowerCase())
+        .filter(Boolean);
       const hitWord = customWords.find((w) => rawPrompt.toLowerCase().includes(w));
       if (hitWord) {
         const ms = Date.now() - t0;
-        await db.insert('audit_logs', { company_id: cfg.company_id, status: 'BLOCKED', provider, threat_score: 95, redacted_count: 0, saved_usd: AVG_COST, latency_ms: ms, summary: `[CUSTOM_POLICY] Blocked keyword: ${hitWord}` });
-        return send(res, 403, { error: 'Blocked by Custom Company Policy', veltrix: { status: 'BLOCKED', layer: 'CUSTOM_POLICY', threat_score: 95, keyword: hitWord, latency_ms: ms } });
+        db.insert('audit_logs', {
+          company_id: cfg.company_id, status: 'BLOCKED', provider,
+          threat_score: 95, redacted_count: 0, saved_usd: AVG_COST, latency_ms: ms,
+          summary: `[CUSTOM_POLICY] Blocked keyword: ${hitWord}`
+        }).catch(() => {});
+        return send(res, 403, {
+          error: 'Blocked by Custom Company Policy',
+          veltrix: { status: 'BLOCKED', layer: 'CUSTOM_POLICY', threat_score: 95, keyword: hitWord, latency_ms: ms }
+        });
       }
 
+      // 2. Dual-Layer AI Injection Shield & Obfuscation Firewall
       let sec = { blocked: false, threatScore: 0, reasons: [], layer: 'CLEAN' };
-      if (cfg.block_injections) {
-        sec = await fw.inspectSecurity(rawPrompt, true);
+      if (cfg.block_injections !== false) {
+        sec = await fw.inspectSecurity(rawPrompt, false);
         if (sec.blocked) {
           const ms = Date.now() - t0;
-          await db.insert('audit_logs', { company_id: cfg.company_id, status: 'BLOCKED', provider, threat_score: sec.threatScore, redacted_count: 0, saved_usd: AVG_COST, latency_ms: ms, summary: `[${sec.layer}] ${sec.reasons.join(', ')}` });
-          if (comp.webhook_url) proxy.sendWebhookAlert(comp.webhook_url, { threatScore: sec.threatScore, reasons: sec.reasons, layer: sec.layer });
-          return send(res, 403, { error: 'Blocked by Veltrix Firewall', veltrix: { status: 'BLOCKED', layer: sec.layer, threat_score: sec.threatScore, reasons: sec.reasons, latency_ms: ms } });
-        }
-      }
-
-      const red = cfg.mask_pii ? fw.redactSecrets(rawPrompt) : { sanitized: rawPrompt, detections: [], totalCount: 0 };
-
-      let cHit = { hit: false };
-      if (cfg.semantic_cache && !comp.zero_data_retention) {
-        cHit = await cache.lookupCache(cfg.company_id, provider, model || env.GEMINI_MODEL, red.sanitized);
-        if (cHit.hit) {
-          const ms = Date.now() - t0;
-          await db.insert('audit_logs', { company_id: cfg.company_id, status: 'CACHED', provider, threat_score: sec.threatScore, redacted_count: totalRedacted, saved_usd: AVG_COST, latency_ms: ms, summary: `${cHit.type} cache hit (sim: ${cHit.similarity})` });
-          return send(res, 200, {
-            id: `chatcmpl-vlx-${Date.now()}`, object: 'chat.completion', model: cHit.model,
-            choices: [{ index: 0, message: { role: 'assistant', content: cHit.reply }, finish_reason: 'stop' }],
-            veltrix: { status: 'CACHED', cache_type: cHit.type, similarity: cHit.similarity, redacted_secrets: red.detections, output_redacted: outputRedaction.detections, failover_used: failoverUsed, saved_usd: AVG_COST, latency_ms: ms }
+          db.insert('audit_logs', {
+            company_id: cfg.company_id, status: 'BLOCKED', provider,
+            threat_score: sec.threatScore, redacted_count: 0, saved_usd: AVG_COST, latency_ms: ms,
+            summary: `[${sec.layer}] ${sec.reasons.join(', ')}`
+          }).catch(() => {});
+          if (comp.webhook_url) {
+            proxy.sendWebhookAlert(comp.webhook_url, { threatScore: sec.threatScore, reasons: sec.reasons, layer: sec.layer });
+          }
+          return send(res, 403, {
+            error: 'Blocked by Veltrix Firewall',
+            veltrix: { status: 'BLOCKED', layer: sec.layer, threat_score: sec.threatScore, reasons: sec.reasons, latency_ms: ms }
           });
         }
       }
 
+      // 3. Input Secret & Indian PII Redactor
+      let red = { sanitized: rawPrompt, detections: [], totalCount: 0 };
+      let sanitizedMessages = messages;
+      if (cfg.mask_pii !== false) {
+        red = fw.redactSecrets(rawPrompt);
+        sanitizedMessages = messages.map((m) => {
+          if (typeof m.content === 'string') {
+            return { ...m, content: fw.redactSecrets(m.content).sanitized };
+          }
+          return m;
+        });
+      }
+
+      // 4. Semantic Vector Cost Cache (Non-streaming only)
+      let cHit = { hit: false };
+      if (!isStream && cfg.semantic_cache && !comp.zero_data_retention) {
+        cHit = await cache.lookupCache(cfg.company_id, provider, model || env.GEMINI_MODEL, red.sanitized);
+        if (cHit.hit) {
+          const ms = Date.now() - t0;
+          db.insert('audit_logs', {
+            company_id: cfg.company_id, status: 'CACHED', provider,
+            threat_score: sec.threatScore, redacted_count: red.totalCount, saved_usd: AVG_COST, latency_ms: ms,
+            summary: `${cHit.type} cache hit (sim: ${cHit.similarity})`
+          }).catch(() => {});
+
+          return send(res, 200, {
+            id: `chatcmpl-vlx-${Date.now()}`,
+            object: 'chat.completion',
+            model: cHit.model,
+            choices: [{ index: 0, message: { role: 'assistant', content: cHit.reply }, finish_reason: 'stop' }],
+            veltrix: {
+              status: 'CACHED',
+              cache_type: cHit.type,
+              similarity: cHit.similarity,
+              redacted_secrets: red.detections,
+              output_redacted: [],
+              failover_used: false,
+              saved_usd: AVG_COST,
+              latency_ms: ms
+            }
+          });
+        }
+      }
+
+      // 5. Upstream AI Call & Auto Multi-Model Failover
       let ai, failoverUsed = false;
+      const upstreamOpts = {
+        provider,
+        model,
+        prompt: red.sanitized,
+        messages: sanitizedMessages,
+        providerKey,
+        stream: isStream,
+        clientRes: isStream ? res : null,
+        redactFn: cfg.mask_pii !== false ? fw.redactSecrets : null,
+        temperature: body.temperature,
+        maxTokens: body.max_tokens,
+        topP: body.top_p,
+        tools: body.tools,
+        toolChoice: body.tool_choice,
+        responseFormat: body.response_format,
+        stop: body.stop
+      };
+
       try {
-        ai = await proxy.callUpstreamAI({ provider, model, prompt: red.sanitized, providerKey });
+        ai = await proxy.callUpstreamAI(upstreamOpts);
       } catch (primaryErr) {
         const fbProv = String(body.fallbackProvider || req.headers["x-fallback-provider"] || "").toLowerCase();
         const fbKey = req.headers["x-fallback-key"] || body.fallbackKey || "";
-        if (fbProv) {
-          ai = await proxy.callUpstreamAI({ provider: fbProv, model: body.fallbackModel || "", prompt: red.sanitized, providerKey: fbKey });
-          failoverUsed = true;
+        if (fbProv && !isStream) {
+          try {
+            ai = await proxy.callUpstreamAI({
+              ...upstreamOpts,
+              provider: fbProv,
+              model: body.fallbackModel || "",
+              providerKey: fbKey
+            });
+            failoverUsed = true;
+          } catch (fbErr) {
+            throw fbErr;
+          }
         } else {
           throw primaryErr;
         }
       }
-      const outputRedaction = cfg.mask_pii ? fw.redactSecrets(ai.reply) : { sanitized: ai.reply, detections: [], totalCount: 0 };
+
+      // If SSE streaming, the upstream stream has handled writes & res.end()
+      if (isStream) {
+        const ms = Date.now() - t0;
+        db.insert('audit_logs', {
+          company_id: cfg.company_id, status: 'STREAMING', provider,
+          threat_score: sec.threatScore, redacted_count: red.totalCount, saved_usd: 0, latency_ms: ms,
+          summary: `Streaming -> ${model || provider}`
+        }).catch(() => {});
+        return;
+      }
+
+      // 6. Output Guardrail / PII Redaction & Storage
+      const outputRedaction = cfg.mask_pii !== false ? fw.redactSecrets(ai.reply) : { sanitized: ai.reply, detections: [], totalCount: 0 };
       ai.reply = outputRedaction.sanitized;
       const totalRedacted = red.totalCount + outputRedaction.totalCount;
+
       if (cfg.semantic_cache && !comp.zero_data_retention && cHit.promptHash) {
-        cache.storeCache({ companyId: cfg.company_id, provider: ai.providerUsed, model: ai.modelUsed, promptHash: cHit.promptHash, sanitizedPrompt: red.sanitized, embedding: cHit.embedding, reply: ai.reply });
+        cache.storeCache({
+          companyId: cfg.company_id,
+          provider: ai.providerUsed,
+          model: ai.modelUsed,
+          promptHash: cHit.promptHash,
+          sanitizedPrompt: red.sanitized,
+          embedding: cHit.embedding,
+          reply: ai.reply
+        });
       }
+
       const ms = Date.now() - t0;
       const status = totalRedacted > 0 ? 'MASKED' : 'ALLOWED';
-      await db.insert('audit_logs', { company_id: cfg.company_id, status, provider: ai.providerUsed, threat_score: sec.threatScore, redacted_count: red.totalCount, saved_usd: 0, latency_ms: ms, summary: (failoverUsed ? `[FAILOVER] ` : ``) + (totalRedacted > 0 ? `Masked ${totalRedacted} in/out secret(s) -> ${ai.modelUsed}` : `Clean -> ${ai.modelUsed}`) });
+      db.insert('audit_logs', {
+        company_id: cfg.company_id, status, provider: ai.providerUsed,
+        threat_score: sec.threatScore, redacted_count: totalRedacted, saved_usd: 0, latency_ms: ms,
+        summary: (failoverUsed ? `[FAILOVER] ` : ``) + (totalRedacted > 0 ? `Masked ${totalRedacted} secret(s) -> ${ai.modelUsed}` : `Clean -> ${ai.modelUsed}`)
+      }).catch(() => {});
+
       return send(res, 200, {
-        id: `chatcmpl-vlx-${Date.now()}`, object: 'chat.completion', model: ai.modelUsed,
+        id: `chatcmpl-vlx-${Date.now()}`,
+        object: 'chat.completion',
+        model: ai.modelUsed,
         choices: [{ index: 0, message: { role: 'assistant', content: ai.reply }, finish_reason: 'stop' }],
-        veltrix: { status, zero_data_retention: Boolean(comp.zero_data_retention), threat_score: sec.threatScore, redacted_secrets: red.detections, latency_ms: ms }
+        veltrix: {
+          status,
+          zero_data_retention: Boolean(comp.zero_data_retention),
+          threat_score: sec.threatScore,
+          redacted_secrets: red.detections,
+          output_redacted: outputRedaction.detections,
+          failover_used: failoverUsed,
+          latency_ms: ms
+        }
       });
     }
 
     return send(res, 404, { error: 'Not found' });
   } catch (e) {
-    return send(res, 500, { error: e.message || 'Server Error' });
+    const statusCode = e.statusCode && e.statusCode >= 400 && e.statusCode <= 599 ? e.statusCode : 500;
+    const extraHeaders = {};
+    if (e.retryAfter) extraHeaders['Retry-After'] = String(e.retryAfter);
+    return send(res, statusCode, {
+      error: {
+        message: e.message || 'Server Error',
+        type: e.errorType || 'gateway_error',
+        code: statusCode
+      }
+    }, extraHeaders);
   }
 };

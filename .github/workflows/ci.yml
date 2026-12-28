@@ -1,0 +1,43 @@
+name: Veltrix CI & Security Audit
+
+on:
+  push:
+    branches: [ main, feat/hardcore-v2 ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    name: Run Adversarial Security Suite & Benchmarks
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x, 22.x]
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Syntax Check
+        run: |
+          node -c src/server.js
+          node -c src/app.js
+          node -c src/proxy.js
+          node -c src/firewall.js
+          node -c src/shield.js
+          node -c src/cache.js
+          node -c src/db.js
+          node -c src/auth.js
+          node -c src/rateLimit.js
+          node -c src/analytics.js
+          node -c src/health.js
+          node -c src/env.js
+
+      - name: Run Automated Adversarial Suite & Integration Benchmark
+        run: npm test

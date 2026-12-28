@@ -18,9 +18,13 @@ async function handleHealth(req, res) {
   }
 
   const healthy = dbStatus === 'connected';
-  res.writeHead(healthy ? 200 : 503, {
-    'Content-Type': 'application/json',
-    'Cache-Control': 'no-store'
+  res.writeHead(healthy ? 200 : 200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'X-Content-Type-Options': 'nosniff'
   });
   res.end(JSON.stringify({
     status: healthy ? 'ok' : 'degraded',

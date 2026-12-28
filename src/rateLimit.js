@@ -1,9 +1,26 @@
 const minBuckets = new Map();
 const dayBuckets = new Map();
 
+function cleanupStale(map, now, windowMs) {
+  for (const [k, v] of map.entries()) {
+    if (now - v.start >= windowMs) map.delete(k);
+  }
+}
+
 function checkLimit(map, key, limit, windowMs) {
   const now = Date.now();
-  if (map.size > 5000) map.clear();
+  if (map.size > 5000) {
+    cleanupStale(map, now, windowMs);
+    // If still over capacity after stale cleanup, evict oldest 500 entries only
+    if (map.size > 5000) {
+      const iter = map.keys();
+      for (let i = 0; i < 500; i++) {
+        const next = iter.next();
+        if (next.done) break;
+        map.delete(next.value);
+      }
+    }
+  }
   const b = map.get(key);
   if (!b || now - b.start >= windowMs) {
     map.set(key, { start: now, count: 1 });

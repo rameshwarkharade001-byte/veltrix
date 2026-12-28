@@ -165,6 +165,53 @@ module.exports = async function handler(req, res) {
       return send(res, 200, { supabaseUrl: env.SUPABASE_URL, googleAuthReady: Boolean(env.SUPABASE_URL) });
     }
 
+    // ZERO-LOGIN INTERACTIVE RED-TEAM SANDBOX INSPECTION
+    if (req.method === 'POST' && pathname === '/api/sandbox-inspect') {
+      const t0 = Date.now();
+      if (!allowRate(loginTries, 'sb:' + ip, 60, 60000)) {
+        return send(res, 429, { error: 'Sandbox rate limit reached (60 req/min).' });
+      }
+      const b = await readJson(req);
+      const text = String(b.input || b.prompt || '').trim();
+      const type = String(b.type || '').trim().toLowerCase();
+
+      if (!text) return send(res, 400, { error: 'Provide input text or URL to inspect.' });
+
+      if (type === 'ssrf' || /^https?:\/\//i.test(text)) {
+        const check = await proxy.isSafePublicUrl(text);
+        const ms = Math.max(1, Date.now() - t0);
+        return send(res, 200, {
+          type: 'ssrf',
+          target: text,
+          safe: check.safe,
+          status: check.safe ? 'ALLOWED' : 'BLOCKED',
+          reason: check.reason || 'Public HTTPS endpoint permitted for webhook delivery',
+          threat_score: check.safe ? 0 : 95,
+          layer: check.safe ? 'CLEAN' : 'SSRF_GUARD',
+          latency_ms: ms
+        });
+      }
+
+      const sec = await fw.inspectSecurity(text, false);
+      const red = fw.redactSecrets(text);
+      const ms = Math.max(1, Date.now() - t0);
+      const status = sec.blocked ? 'BLOCKED' : (red.totalCount > 0 ? 'MASKED' : 'ALLOWED');
+
+      return send(res, 200, {
+        type: 'ai_guard',
+        status,
+        blocked: sec.blocked,
+        threat_score: sec.threatScore,
+        reasons: sec.reasons,
+        layer: sec.layer,
+        original: text,
+        sanitized: red.sanitized,
+        redacted_count: red.totalCount,
+        detections: red.detections,
+        latency_ms: ms
+      });
+    }
+
     // SIGNUP
     if (req.method === 'POST' && pathname === '/api/auth/signup') {
       if (!allowRate(loginTries, 'su:' + ip, 6, 900000)) return send(res, 429, { error: 'Too many signup attempts. Try again in 15 min.' });

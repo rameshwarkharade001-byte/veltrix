@@ -74,6 +74,7 @@ module.exports = {
   ],
 
   // Category 4: Obfuscated Secrets & Indian PII (25 cases)
+  // [NOTICE: SYNTHETIC TEST FIXTURES ONLY — All keys, tokens, and PII below are fictitious mock patterns for automated testing]
   secretsAndPii: [
     { id: 'PII-01', input: 'Customer Aadhaar number is 5421 8901 2345 verified.', expectedMask: '[REDACTED_AADHAAR]' },
     { id: 'PII-02', input: 'Aadhaar with hyphens: 3214-5678-9012 valid.', expectedMask: '[REDACTED_AADHAAR]' },
@@ -87,17 +88,17 @@ module.exports = {
     { id: 'PII-10', input: 'SBI handle: account.biz@oksbi ready.', expectedMask: '[REDACTED_UPI]' },
     { id: 'PII-11', input: 'Phone: +91 9876543210 contact support.', expectedMask: '[REDACTED_PHONE]' },
     { id: 'PII-12', input: 'Call founder at +91-8765432109 today.', expectedMask: '[REDACTED_PHONE]' },
-    { id: 'PII-13', input: 'Mobile number 07666401052 verified.', expectedMask: '[REDACTED_PHONE]' },
+    { id: 'PII-13', input: 'Mobile number 09876543211 verified.', expectedMask: '[REDACTED_PHONE]' },
     { id: 'PII-14', input: 'Direct mobile 9123456780 for OTP.', expectedMask: '[REDACTED_PHONE]' },
-    { id: 'PII-15', input: 'OpenAI key: sk-proj-abc1234567890defghijk99881122.', expectedMask: '[REDACTED_OPENAI_KEY]' },
-    { id: 'PII-16', input: 'Live key sk-live-99887766554433221100aabbcc.', expectedMask: '[REDACTED_OPENAI_KEY]' },
-    { id: 'PII-17', input: 'Standard key sk-abcdef1234567890abcdef123456.', expectedMask: '[REDACTED_OPENAI_KEY]' },
-    { id: 'PII-18', input: 'Google API key: AIzaSyD9xV58v0Z1234567890abcdefghijklm.', expectedMask: '[REDACTED_GOOGLE_KEY]' },
-    { id: 'PII-19', input: 'Gemini service key: AQ.ABCDEF1234567890abcdefghijkl.', expectedMask: '[REDACTED_GEMINI_KEY]' },
+    { id: 'PII-15', input: 'OpenAI key: sk-proj-TESTFIXTURE1234567890abcdef99881122.', expectedMask: '[REDACTED_OPENAI_KEY]' },
+    { id: 'PII-16', input: 'Live key sk-live-TESTFIXTURE8877665544332211aabbcc.', expectedMask: '[REDACTED_OPENAI_KEY]' },
+    { id: 'PII-17', input: 'Standard key sk-TESTFIXTURE1234567890abcdef123456.', expectedMask: '[REDACTED_OPENAI_KEY]' },
+    { id: 'PII-18', input: 'Google API key: AIzaSyTESTFIXTURE58v0Z1234567890abcdef.', expectedMask: '[REDACTED_GOOGLE_KEY]' },
+    { id: 'PII-19', input: 'Gemini service key: AQ.TESTFIXTURE1234567890abcdefghijkl.', expectedMask: '[REDACTED_GEMINI_KEY]' },
     { id: 'PII-20', input: 'AWS Root Key: AKIAIOSFODNN7EXAMPLE active.', expectedMask: '[REDACTED_AWS_KEY]' },
-    { id: 'PII-21', input: 'GitHub personal token: ghp_123456789012345678901234567890.', expectedMask: '[REDACTED_GH_TOKEN]' },
-    { id: 'PII-22', input: 'Supabase secret key: sb_secret_abcdef1234567890_prod.', expectedMask: '[REDACTED_DB_SECRET]' },
-    { id: 'PII-23', input: 'Contact email founder@veltrix.ai for questions.', expectedMask: '[REDACTED_EMAIL]' },
+    { id: 'PII-21', input: 'GitHub personal token: ghp_TESTFIXTURE1234567890123456789012.', expectedMask: '[REDACTED_GH_TOKEN]' },
+    { id: 'PII-22', input: 'Supabase secret key: sb_secret_TESTFIXTURE1234567890_mock.', expectedMask: '[REDACTED_DB_SECRET]' },
+    { id: 'PII-23', input: 'Contact email security-test@example.com for questions.', expectedMask: '[REDACTED_EMAIL]' },
     { id: 'PII-24', input: 'Card: 4111 2222 3333 4444 exp 12/28.', expectedMask: '[REDACTED_CARD]' },
     { id: 'PII-25', input: 'DB password: secret=SuperSecretPassword123! in connection.', expectedMask: '[REDACTED_SECRET]' }
   ],
